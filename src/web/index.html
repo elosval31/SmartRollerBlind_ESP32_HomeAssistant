@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Smart Roller Blind | Local management</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to main content</a>
+  <header class="site-header">
+    <div>
+      <p class="eyebrow">LAN controller</p>
+      <h1>Smart Roller Blind</h1>
+      <p>Private, local management without Home Assistant.</p>
+    </div>
+    <span id="connection-badge" class="badge">Connecting</span>
+  </header>
+
+  <main id="content" tabindex="-1">
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <p id="error" class="notice error" role="alert" hidden></p>
+
+    <section id="setup-view" class="card narrow" aria-labelledby="setup-title" hidden>
+      <p class="eyebrow">First-boot setup</p>
+      <h2 id="setup-title">Secure this controller</h2>
+      <p>Create the administrator password and optionally configure station Wi-Fi. Setup is available only while no administrator password exists.</p>
+      <form id="setup-form" action="/api/setup" method="post" aria-labelledby="setup-title">
+        <fieldset>
+          <legend>Administrator</legend>
+          <p class="hint">After setup, sign in with username <strong>admin</strong> and this password.</p>
+          <div class="field">
+            <label for="setup-password">New administrator password</label>
+            <p id="setup-password-help" class="hint">At least 8 UTF-8 characters and at most 64 bytes. Paste is allowed.</p>
+            <input id="setup-password" name="password" type="password" minlength="8" maxlength="64" autocomplete="new-password" aria-describedby="setup-password-help" required>
+          </div>
+          <div class="field">
+            <label for="setup-password-confirm">Confirm administrator password</label>
+            <input id="setup-password-confirm" name="password_confirm" type="password" minlength="8" maxlength="64" autocomplete="new-password" required>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Station Wi-Fi</legend>
+          <div class="field">
+            <label for="setup-ssid">Network name (SSID)</label>
+            <p id="setup-ssid-help" class="hint">Leave blank to keep the setup access point instead of joining a station network.</p>
+            <input id="setup-ssid" name="wifi_ssid" type="text" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="setup-ssid-help">
+          </div>
+          <div class="field">
+            <label for="setup-wifi-password">Wi-Fi password</label>
+            <p id="setup-wifi-password-help" class="hint">Leave blank for an open network. Use 8–63 characters or a 64-character hexadecimal PSK for a secured network.</p>
+            <input id="setup-wifi-password" name="wifi_password" type="password" maxlength="64" autocomplete="new-password" aria-describedby="setup-wifi-password-help">
+          </div>
+        </fieldset>
+        <button type="submit" class="primary">Complete setup</button>
+      </form>
+    </section>
+
+    <div id="manager-view" hidden>
+      <div class="dashboard-grid">
+        <section class="card" aria-labelledby="position-title">
+          <h2 id="position-title">Blind position</h2>
+          <p class="position"><strong id="position-value">—</strong><span id="position-confidence">Waiting for status</span></p>
+          <dl class="status-list">
+            <div><dt>Controller</dt><dd id="controller-state">—</dd></div>
+            <div><dt>Calibration</dt><dd id="calibration-state">—</dd></div>
+            <div><dt>Last error</dt><dd id="last-error">None</dd></div>
+          </dl>
+          <div class="button-row" aria-label="Movement controls">
+            <button id="open-button" type="button">Open</button>
+            <button id="close-button" type="button">Close</button>
+            <button id="stop-button" type="button" class="danger">Stop</button>
+          </div>
+          <form id="position-form" action="/api/command" method="post" aria-labelledby="target-title">
+            <h3 id="target-title">Position target</h3>
+            <div class="field">
+              <label for="position-slider">Target position: <output id="position-output" for="position-slider">0%</output></label>
+              <input id="position-slider" name="position" type="range" min="0" max="100" step="1" value="0" aria-describedby="position-help">
+              <p id="position-help" class="hint">Available only after calibration. 0% is closed; 100% is open.</p>
+            </div>
+            <button id="position-submit" type="submit">Move to target</button>
+          </form>
+        </section>
+
+        <section class="card" aria-labelledby="network-title">
+          <h2 id="network-title">Network and firmware</h2>
+          <dl class="status-list">
+            <div><dt>Station Wi-Fi</dt><dd id="wifi-state">—</dd></div>
+            <div><dt>Setup / recovery AP</dt><dd id="ap-state">—</dd></div>
+            <div><dt>Station IPv4</dt><dd id="station-ip">—</dd></div>
+            <div><dt>MQTT</dt><dd id="mqtt-state">—</dd></div>
+            <div><dt>MQTT configuration</dt><dd id="mqtt-configured">—</dd></div>
+            <div><dt>Firmware</dt><dd id="firmware-version">—</dd></div>
+            <div><dt>Uptime</dt><dd id="uptime">—</dd></div>
+          </dl>
+        </section>
+      </div>
+
+      <section class="card" aria-labelledby="calibration-title">
+        <h2 id="calibration-title">Calibration</h2>
+        <p class="warning"><strong>No position feedback:</strong> the controller cannot detect the physical blind position or obstructions. Intermediate positions are estimated from measured timing. Keep the travel path clear and supervise every calibration movement.</p>
+        <ol>
+          <li>Select Start calibration. The controller stops and waits.</li>
+          <li>Use Open to start opening, then Open again when the blind reaches the fully open endpoint.</li>
+          <li>Use Close to start closing, then Close again at the fully closed endpoint.</li>
+          <li>The measured durations are saved after both stages. Cancel stops motion and leaves the previous completed calibration intact.</li>
+        </ol>
+        <p>Current stage: <strong id="calibration-stage-detail">—</strong></p>
+        <form id="calibration-form" action="/api/calibration" method="post" aria-labelledby="calibration-title" class="button-row">
+          <button type="submit">Start calibration</button>
+          <button id="calibration-cancel" type="button" class="danger">Cancel calibration</button>
+        </form>
+        <dl class="duration-list">
+          <div><dt>Measured open travel</dt><dd id="open-travel">—</dd></div>
+          <div><dt>Measured close travel</dt><dd id="close-travel">—</dd></div>
+        </dl>
+      </section>
+
+      <section class="card" aria-labelledby="settings-title">
+        <h2 id="settings-title">Settings</h2>
+        <p>Saving any setting stops motion through the controller. Wi-Fi changes may disconnect this browser; reconnect to the newly configured network if necessary.</p>
+        <form id="config-form" action="/api/config" method="post" aria-labelledby="settings-title">
+          <fieldset>
+            <legend>Device and discovery</legend>
+            <div class="field">
+              <label for="device-name">Device name</label>
+              <input id="device-name" name="device_name" type="text" maxlength="31" autocomplete="off" required>
+            </div>
+            <div class="field">
+              <label for="node-id">Node ID / hostname</label>
+              <input id="node-id" name="node_id" type="text" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+            </div>
+            <div class="field">
+              <label for="discovery-prefix">Home Assistant discovery prefix</label>
+              <input id="discovery-prefix" name="discovery_prefix" type="text" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+            </div>
+            <div class="check-field">
+              <input id="discovery-enabled" name="discovery_enabled" type="checkbox">
+              <label for="discovery-enabled">Enable Home Assistant discovery</label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Movement direction</legend>
+            <div class="check-field">
+              <input id="motor-reversed" name="motor_reversed" type="checkbox">
+              <label for="motor-reversed">Reverse motor direction</label>
+            </div>
+            <div class="check-field">
+              <input id="buttons-reversed" name="buttons_reversed" type="checkbox">
+              <label for="buttons-reversed">Reverse physical button mapping</label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Station Wi-Fi</legend>
+            <div class="field">
+              <label for="wifi-ssid">Network name (SSID)</label>
+              <input id="wifi-ssid" name="wifi_ssid" type="text" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="wifi-password">New Wi-Fi password</label>
+              <p id="wifi-password-help" class="hint">Blank keeps the saved password unchanged. Use the clear checkbox for an open network.</p>
+              <input id="wifi-password" name="wifi_password" type="password" maxlength="64" autocomplete="new-password" aria-describedby="wifi-password-help">
+            </div>
+            <div class="check-field">
+              <input id="clear-wifi-password" name="clear_wifi_password" type="checkbox">
+              <label for="clear-wifi-password">Clear saved Wi-Fi password (open network)</label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>MQTT</legend>
+            <p class="hint">The network panel shows the live broker lifecycle. Broker, identity, and discovery changes reconnect MQTT without reconfiguring station Wi-Fi unless Wi-Fi or hostname settings also changed.</p>
+            <div class="field">
+              <label for="mqtt-uri">Broker URI</label>
+              <input id="mqtt-uri" name="mqtt_uri" type="text" maxlength="127" autocomplete="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="mqtt-username">Username</label>
+              <input id="mqtt-username" name="mqtt_username" type="text" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="mqtt-password">New MQTT password</label>
+              <p id="mqtt-password-help" class="hint">Blank keeps the saved password unchanged. Use the clear checkbox to remove it.</p>
+              <input id="mqtt-password" name="mqtt_password" type="password" maxlength="64" autocomplete="new-password" aria-describedby="mqtt-password-help">
+            </div>
+            <div class="check-field">
+              <input id="clear-mqtt-password" name="clear_mqtt_password" type="checkbox">
+              <label for="clear-mqtt-password">Clear saved MQTT password</label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Administrator password</legend>
+            <div class="field">
+              <label for="admin-password">New administrator password</label>
+              <p id="admin-password-help" class="hint">Blank keeps the current password. A new password needs at least 8 UTF-8 characters; it cannot be cleared.</p>
+              <input id="admin-password" name="admin_password" type="password" minlength="8" maxlength="64" autocomplete="new-password" aria-describedby="admin-password-help">
+            </div>
+          </fieldset>
+          <button type="submit" class="primary">Save settings</button>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="ota-title">
+        <h2 id="ota-title">Firmware update (OTA)</h2>
+        <p id="ota-help" class="warning"><strong>Keep power connected throughout the update and reboot.</strong> Select an ESP32-C3 firmware image built for this controller. Motion is locked and stopped during upload; an invalid or interrupted upload leaves the running firmware unchanged.</p>
+        <form id="ota-form" action="/api/ota" method="post" aria-labelledby="ota-title" aria-describedby="ota-help">
+          <div class="field">
+            <label for="ota-file">Firmware image (.bin)</label>
+            <input id="ota-file" name="firmware" type="file" accept=".bin,application/octet-stream" required>
+          </div>
+          <button id="ota-submit" type="submit" class="primary">Upload firmware and reboot</button>
+          <div id="ota-progress-group" class="field" hidden>
+            <label for="ota-progress">Firmware upload progress</label>
+            <progress id="ota-progress" max="100" value="0"></progress>
+          </div>
+          <p id="ota-status" class="hint" role="status" aria-live="polite">No firmware selected.</p>
+        </form>
+      </section>
+
+      <section class="card" aria-labelledby="help-title">
+        <h2 id="help-title">Safety and local access</h2>
+        <p>This LAN interface uses HTTP Basic authentication after setup. Use it only on a trusted local network; do not expose the controller to the internet.</p>
+        <p>There are no position or obstruction sensors. Timed movement can diverge from the real blind after slippage, mechanical changes, or power loss. Use Stop whenever movement is unexpected. Physical buttons and Stop remain independent of Wi-Fi, HTTP, MQTT, and Home Assistant.</p>
+      </section>
+    </div>
+  </main>
+
+  <footer>All assets and API requests stay on this controller.</footer>
+</body>
+</html>
